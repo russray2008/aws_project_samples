@@ -47,6 +47,22 @@ In Eclipse, use the run configuration **DynamodbCreation (local DynamoDB)** in `
 
 They use your normal AWS credentials (`~/.aws` profile or environment variables). `AwsUserUtility` only lists users as written; `AwsIAMUtility` creates a role. In Eclipse, use **AwsUserUtility (AWS account)** in `launch/`.
 
+## Tests
+
+```
+./mvnw verify
+```
+
+Docker must be running. Nothing touches a real AWS account:
+
+- **`JsonReaderTest`** reads every sample JSON file.
+- **`DynamodbCreationIT`** runs the whole DynamoDB sample against DynamoDB Local in Docker: create the table, load all 4,609 movies, query and scan, plus the error cases.
+- **`AwsIamIT`** runs the IAM utilities against [Moto](https://github.com/getmoto/moto), an AWS emulator in Docker. The AWS SDK's standard `aws.endpointUrlIam` setting sends their calls there. It covers users (create, list, rename, delete), the group and the role.
+
+JaCoCo fails the build below 80% of lines or 70% of branches. The report is `target/site/jacoco/index.html`. `DynamodbOperations` and `DynamodbCreateTable` are left out: they are unfinished placeholders whose methods are empty or return `null`.
+
+GitHub Actions runs the same build on every push and pull request.
+
 ## Stopping
 
 ```

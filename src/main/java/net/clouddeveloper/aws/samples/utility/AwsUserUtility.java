@@ -19,8 +19,7 @@ public class AwsUserUtility {
 		final String USAGE = "To run this example, supply a username\n" + "Ex: CreateUser <username>\n";
 
 		if (null == name || name.isEmpty()) {
-			System.out.println(USAGE);
-			System.exit(1);
+			throw new IllegalArgumentException(USAGE);
 		}
 
 		try (IamClient iam = buildClient()) {
@@ -39,8 +38,7 @@ public class AwsUserUtility {
 		final String USAGE = "To run this example, supply a username\n" + "Ex: DeleteUser <username>\n";
 
 		if (null == name || name.isEmpty()) {
-			System.out.println(USAGE);
-			System.exit(1);
+			throw new IllegalArgumentException(USAGE);
 		}
 
 		try (IamClient iam = buildClient()) {
@@ -62,8 +60,7 @@ public class AwsUserUtility {
 				+ "UpdateUser <current-name> <new-name>\n";
 
 		if (existingName == null || newName == null) {
-			System.out.println(USAGE);
-			System.exit(1);
+			throw new IllegalArgumentException(USAGE);
 		}
 
 		try (IamClient iam = buildClient()) {

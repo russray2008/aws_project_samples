@@ -1,0 +1,21 @@
+# Local DynamoDB for the samples (DynamodbCreation uses http://localhost:8000).
+# Start: docker compose up -d     Stop: docker compose down     Wipe data: docker compose down -v
+name: aws_project_samples
+
+services:
+  dynamodb:
+    image: amazon/dynamodb-local
+    container_name: aws_project_samples
+    # Keep tables on disk (the default is in memory) and share them across any credentials/region.
+    command: "-jar DynamoDBLocal.jar -sharedDb -dbPath /home/dynamodblocal/data"
+    # The image's own user cannot write to a fresh named volume.
+    user: root
+    working_dir: /home/dynamodblocal
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - aws_project_samples-data:/home/dynamodblocal/data
+    restart: unless-stopped
+
+volumes:
+  aws_project_samples-data:

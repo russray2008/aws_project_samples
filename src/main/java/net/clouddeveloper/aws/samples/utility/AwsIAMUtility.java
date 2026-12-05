@@ -2,71 +2,71 @@ package net.clouddeveloper.aws.samples.utility;
 
 import org.json.simple.JSONObject;
 
-import com.amazonaws.services.identitymanagement.AmazonIdentityManagement;
-import com.amazonaws.services.identitymanagement.AmazonIdentityManagementClientBuilder;
-import com.amazonaws.services.identitymanagement.model.CreateGroupRequest;
-import com.amazonaws.services.identitymanagement.model.CreateGroupResult;
-import com.amazonaws.services.identitymanagement.model.CreateRoleRequest;
-import com.amazonaws.services.identitymanagement.model.CreateRoleResult;
-import com.amazonaws.services.identitymanagement.model.DeleteGroupRequest;
-import com.amazonaws.services.identitymanagement.model.DeleteGroupResult;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.iam.IamClient;
+import software.amazon.awssdk.services.iam.model.CreateGroupResponse;
+import software.amazon.awssdk.services.iam.model.CreateRoleResponse;
+import software.amazon.awssdk.services.iam.model.DeleteGroupResponse;
 
 public class AwsIAMUtility {
 
+	 // IAM is a global service
+	 private static IamClient buildClient() {
+		 return IamClient.builder().region(Region.AWS_GLOBAL).build();
+	 }
+
 	 public void createGroup() {
-		 
+
 		 JsonReader reader = new JsonReader();
 		 JSONObject jsonObject = reader.readGroups();
-		 
-		 final AmazonIdentityManagement client = AmazonIdentityManagementClientBuilder.defaultClient();
+
 		 String groupName = (String) jsonObject.get("group");
-		
-		 CreateGroupResult response  = client.createGroup(new CreateGroupRequest().withGroupName(groupName));
-		 System.out.println("Successfully created group: " + response.getGroup().getGroupName());
-		 
-		 
+
+		 try (IamClient client = buildClient()) {
+			 CreateGroupResponse response = client.createGroup(r -> r.groupName(groupName));
+			 System.out.println("Successfully created group: " + response.group().groupName());
+		 }
+
 	 }
-	 
+
 	 public void updateGroup() {
-		 
+
 	 }
-	 
+
 	 public void deleteGroup(String groupName) {
-		 
-		 final AmazonIdentityManagement client = AmazonIdentityManagementClientBuilder.defaultClient();
-		
-		 DeleteGroupResult response = client.deleteGroup(new DeleteGroupRequest().withGroupName(groupName));
-		 System.out.println("Successfully deleted group: " + response.toString());
+
+		 try (IamClient client = buildClient()) {
+			 DeleteGroupResponse response = client.deleteGroup(r -> r.groupName(groupName));
+			 System.out.println("Successfully deleted group: " + response.toString());
+		 }
 	 }
-	 
+
      public void createRole() {
-    	 
-    	     JsonReader reader = new JsonReader();
+
+		 JsonReader reader = new JsonReader();
 		 JSONObject jsonObject = reader.readPolicies();
 		 String name = (String) jsonObject.get("name");
 		 String policy = (String) jsonObject.get("policy");
 		 String description = (String) jsonObject.get("description");
-    	 
-    	 final AmazonIdentityManagement client = AmazonIdentityManagementClientBuilder.defaultClient();
-    	 
-    	   
-    	 
-    	      CreateRoleResult response = client.createRole(new CreateRoleRequest().withRoleName(name)
-    	    		                                       .withDescription(description)
-    	    		                                       .withAssumeRolePolicyDocument(policy));
-    	  
-    	      System.out.println("Successfully create role: " + response.toString());
+
+		 try (IamClient client = buildClient()) {
+			 CreateRoleResponse response = client.createRole(r -> r.roleName(name)
+					 .description(description)
+					 .assumeRolePolicyDocument(policy));
+
+			 System.out.println("Successfully create role: " + response.toString());
+		 }
 	 }
-	 
+
 	 public void updateRole() {
-		 
+
 	 }
-	 
+
 	 public void deleteRole() {
-		 
-	 } 
-	 
-	 
+
+	 }
+
+
 	 public static void main(String[] args) {
 
 			AwsIAMUtility iamUtility = new AwsIAMUtility();

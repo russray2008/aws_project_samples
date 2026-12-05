@@ -1,42 +1,44 @@
 package net.clouddeveloper.aws.samples.dynamodb;
 
-//import java.io.File;
-import java.io.FileNotFoundException;
-import java.io.FileReader;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Iterator;
+import java.util.Map;
 
-import com.amazonaws.client.builder.AwsClientBuilder;
-import com.amazonaws.services.dynamodbv2.AmazonDynamoDB;
-import com.amazonaws.services.dynamodbv2.AmazonDynamoDBClientBuilder;
-import com.amazonaws.services.dynamodbv2.document.DynamoDB;
-import com.amazonaws.services.dynamodbv2.document.Item;
-import com.amazonaws.services.dynamodbv2.document.ItemCollection;
-import com.amazonaws.services.dynamodbv2.document.QueryOutcome;
-import com.amazonaws.services.dynamodbv2.document.ScanOutcome;
-import com.amazonaws.services.dynamodbv2.document.Table;
-import com.amazonaws.services.dynamodbv2.document.spec.QuerySpec;
-import com.amazonaws.services.dynamodbv2.document.spec.ScanSpec;
-import com.amazonaws.services.dynamodbv2.document.utils.NameMap;
-import com.amazonaws.services.dynamodbv2.document.utils.ValueMap;
-import com.amazonaws.services.dynamodbv2.model.AttributeDefinition;
-import com.amazonaws.services.dynamodbv2.model.KeySchemaElement;
-import com.amazonaws.services.dynamodbv2.model.KeyType;
-import com.amazonaws.services.dynamodbv2.model.ProvisionedThroughput;
-import com.amazonaws.services.dynamodbv2.model.ScalarAttributeType;
-import com.fasterxml.jackson.core.JsonFactory;
-import com.fasterxml.jackson.core.JsonParseException;
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import software.amazon.awssdk.enhanced.dynamodb.AttributeConverterProvider;
+import software.amazon.awssdk.enhanced.dynamodb.document.EnhancedDocument;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+import software.amazon.awssdk.services.dynamodb.model.AttributeDefinition;
+import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
+import software.amazon.awssdk.services.dynamodb.model.KeySchemaElement;
+import software.amazon.awssdk.services.dynamodb.model.KeyType;
+import software.amazon.awssdk.services.dynamodb.model.QueryResponse;
+import software.amazon.awssdk.services.dynamodb.model.ScalarAttributeType;
+import software.amazon.awssdk.services.dynamodb.model.ScanResponse;
+import software.amazon.awssdk.services.dynamodb.model.TableDescription;
+import software.amazon.awssdk.services.dynamodb.waiters.DynamoDbWaiter;
 
 public class DynamodbCreation {
+
+	private static DynamoDbClient buildClient(String end_point, String aws_region) {
+		return DynamoDbClient.builder()
+				.endpointOverride(URI.create(end_point))
+				.region(Region.of(aws_region))
+				.build();
+	}
+
+	private static AttributeValue number(int value) {
+		return AttributeValue.fromN(Integer.toString(value));
+	}
+
+	private static AttributeValue string(String value) {
+		return AttributeValue.fromS(value);
+	}
 
 	public void createTable(String table_name, String end_point, String aws_region) {
 
@@ -44,23 +46,22 @@ public class DynamodbCreation {
 		// String end_point = ""http://localhost:8000";
 		// String aws_region = "us-east-1";
 
-		AmazonDynamoDB client = AmazonDynamoDBClientBuilder.standard()
-				.withEndpointConfiguration(new AwsClientBuilder.EndpointConfiguration(end_point, aws_region)).build();
-
-		DynamoDB dynamoDB = new DynamoDB(client);
-
-		try {
+		try (DynamoDbClient client = buildClient(end_point, aws_region);
+				DynamoDbWaiter waiter = client.waiter()) {
 			System.out.println("Attempting to create table; please wait...");
-			Table table = dynamoDB.createTable(table_name, Arrays.asList(new KeySchemaElement("year", KeyType.HASH), // Partition
-																														// key
-					new KeySchemaElement("title", KeyType.RANGE)), // Sort key
+			client.createTable(r -> r.tableName(table_name)
+					.keySchema(
+							KeySchemaElement.builder().attributeName("year").keyType(KeyType.HASH).build(), // Partition key
+							KeySchemaElement.builder().attributeName("title").keyType(KeyType.RANGE).build()) // Sort key
+					.attributeDefinitions(
+							AttributeDefinition.builder().attributeName("year").attributeType(ScalarAttributeType.N).build(),
+							AttributeDefinition.builder().attributeName("title").attributeType(ScalarAttributeType.S).build())
+					.provisionedThroughput(p -> p.readCapacityUnits(10L).writeCapacityUnits(10L)));
 
-					Arrays.asList(new AttributeDefinition("year", ScalarAttributeType.N),
-							new AttributeDefinition("title", ScalarAttributeType.S)),
-					new ProvisionedThroughput(10L, 10L));
-			table.waitForActive();
+			TableDescription table = waiter.waitUntilTableExists(r -> r.tableName(table_name))
+					.matched().response().orElseThrow().table();
 
-			System.out.println("Success.  Table status: " + table.getDescription().getTableStatus());
+			System.out.println("Success.  Table status: " + table.tableStatus());
 
 		} catch (Exception e) {
 			System.err.println("Unable to create table: ");
@@ -71,157 +72,107 @@ public class DynamodbCreation {
 
 	public void loadData(String table_name, String end_point, String aws_region, String file_name) {
 
-		AmazonDynamoDB client = AmazonDynamoDBClientBuilder.standard()
-				.withEndpointConfiguration(new AwsClientBuilder.EndpointConfiguration(end_point, aws_region)).build();
-
-		DynamoDB dynamoDB = new DynamoDB(client);
-
-		Table table = dynamoDB.getTable(table_name);
-
 		Path resourceDirectory = Paths.get("src", "main", "resources", "dynamodb");
 
-		JsonParser parser = null;
+		JsonNode rootNode;
 		try {
-			parser = new JsonFactory().createParser(new FileReader(resourceDirectory + "/" + file_name));
-		} catch (JsonParseException e1) {
-			// TODO Auto-generated catch block
-			e1.printStackTrace();
-		} catch (FileNotFoundException e1) {
-			// TODO Auto-generated catch block
-			e1.printStackTrace();
+			rootNode = new ObjectMapper().readTree(Paths.get(resourceDirectory + "/" + file_name).toFile());
 		} catch (IOException e1) {
-			// TODO Auto-generated catch block
 			e1.printStackTrace();
+			return;
 		}
 
-		// JsonParser parser = new JsonFactory().createParser(new
-		// File("moviedata.json"));
+		try (DynamoDbClient client = buildClient(end_point, aws_region)) {
 
-		JsonNode rootNode = null;
-		try {
-			rootNode = new ObjectMapper().readTree(parser);
-		} catch (JsonProcessingException e1) {
-			// TODO Auto-generated catch block
-			e1.printStackTrace();
-		} catch (IOException e1) {
-			// TODO Auto-generated catch block
-			e1.printStackTrace();
-		}
+			for (JsonNode currentNode : rootNode) {
 
-		Iterator<JsonNode> iter = rootNode.iterator();
+				int year = currentNode.path("year").asInt();
+				String title = currentNode.path("title").asText();
 
-		ObjectNode currentNode;
+				try {
+					// EnhancedDocument turns the nested "info" JSON into a DynamoDB map attribute
+					EnhancedDocument item = EnhancedDocument.builder()
+							.attributeConverterProviders(AttributeConverterProvider.defaultProvider())
+							.putNumber("year", year)
+							.putString("title", title)
+							.putJson("info", currentNode.path("info").toString())
+							.build();
 
-		while (iter.hasNext()) {
-			currentNode = (ObjectNode) iter.next();
+					client.putItem(r -> r.tableName(table_name).item(item.toMap()));
+					System.out.println("PutItem succeeded: " + year + " " + title);
 
-			int year = currentNode.path("year").asInt();
-			String title = currentNode.path("title").asText();
-
-			try {
-				table.putItem(new Item().withPrimaryKey("year", year, "title", title).withJSON("info",
-						currentNode.path("info").toString()));
-				System.out.println("PutItem succeeded: " + year + " " + title);
-
-			} catch (Exception e) {
-				System.err.println("Unable to add movie: " + year + " " + title);
-				System.err.println(e.getMessage());
-				break;
+				} catch (Exception e) {
+					System.err.println("Unable to add movie: " + year + " " + title);
+					System.err.println(e.getMessage());
+					break;
+				}
 			}
-		}
-
-		try {
-			parser.close();
-		} catch (IOException e) {
-			// TODO Auto-generated catch block
-			e.printStackTrace();
 		}
 	}
 
 	public void queryTable(String table_name, String end_point, String aws_region) {
 
-		AmazonDynamoDB client = AmazonDynamoDBClientBuilder.standard()
-				.withEndpointConfiguration(new AwsClientBuilder.EndpointConfiguration(end_point, aws_region)).build();
+		try (DynamoDbClient client = buildClient(end_point, aws_region)) {
 
-		DynamoDB dynamoDB = new DynamoDB(client);
+			Map<String, String> nameMap = Map.of("#yr", "year");
 
-		Table table = dynamoDB.getTable(table_name);
+			try {
+				System.out.println("Movies from 1985");
+				QueryResponse items = client.query(r -> r.tableName(table_name)
+						.keyConditionExpression("#yr = :yyyy")
+						.expressionAttributeNames(nameMap)
+						.expressionAttributeValues(Map.of(":yyyy", number(1985))));
 
-		HashMap<String, String> nameMap = new HashMap<String, String>();
-		nameMap.put("#yr", "year");
+				for (Map<String, AttributeValue> item : items.items()) {
+					System.out.println(item.get("year").n() + ": " + item.get("title").s());
+				}
 
-		HashMap<String, Object> valueMap = new HashMap<String, Object>();
-		valueMap.put(":yyyy", 1985);
-
-		QuerySpec querySpec = new QuerySpec().withKeyConditionExpression("#yr = :yyyy").withNameMap(nameMap)
-				.withValueMap(valueMap);
-
-		ItemCollection<QueryOutcome> items = null;
-		Iterator<Item> iterator = null;
-		Item item = null;
-
-		try {
-			System.out.println("Movies from 1985");
-			items = table.query(querySpec);
-
-			iterator = items.iterator();
-			while (iterator.hasNext()) {
-				item = iterator.next();
-				System.out.println(item.getNumber("year") + ": " + item.getString("title"));
+			} catch (Exception e) {
+				System.err.println("Unable to query movies from 1985");
+				System.err.println(e.getMessage());
 			}
 
-		} catch (Exception e) {
-			System.err.println("Unable to query movies from 1985");
-			System.err.println(e.getMessage());
-		}
+			try {
+				System.out.println("Movies from 1992 - titles A-L, with genres and lead actor");
+				QueryResponse items = client.query(r -> r.tableName(table_name)
+						.projectionExpression("#yr, title, info.genres, info.actors[0]")
+						.keyConditionExpression("#yr = :yyyy and title between :letter1 and :letter2")
+						.expressionAttributeNames(nameMap)
+						.expressionAttributeValues(Map.of(
+								":yyyy", number(1992),
+								":letter1", string("A"),
+								":letter2", string("L"))));
 
-		valueMap.put(":yyyy", 1992);
-		valueMap.put(":letter1", "A");
-		valueMap.put(":letter2", "L");
+				for (Map<String, AttributeValue> item : items.items()) {
+					String info = item.containsKey("info")
+							? EnhancedDocument.fromAttributeValueMap(item.get("info").m()).toJson()
+							: "{}";
+					System.out.println(item.get("year").n() + ": " + item.get("title").s() + " " + info);
+				}
 
-		querySpec.withProjectionExpression("#yr, title, info.genres, info.actors[0]")
-				.withKeyConditionExpression("#yr = :yyyy and title between :letter1 and :letter2").withNameMap(nameMap)
-				.withValueMap(valueMap);
-
-		try {
-			System.out.println("Movies from 1992 - titles A-L, with genres and lead actor");
-			items = table.query(querySpec);
-
-			iterator = items.iterator();
-			while (iterator.hasNext()) {
-				item = iterator.next();
-				System.out.println(item.getNumber("year") + ": " + item.getString("title") + " " + item.getMap("info"));
+			} catch (Exception e) {
+				System.err.println("Unable to query movies from 1992:");
+				System.err.println(e.getMessage());
 			}
-
-		} catch (Exception e) {
-			System.err.println("Unable to query movies from 1992:");
-			System.err.println(e.getMessage());
 		}
 	}
 
-	
-	
+
+
 	public void scanTable(String table_name, String end_point, String aws_region) {
 
-		AmazonDynamoDB client = AmazonDynamoDBClientBuilder.standard()
-				.withEndpointConfiguration(new AwsClientBuilder.EndpointConfiguration(end_point, aws_region)).build();
+		try (DynamoDbClient client = buildClient(end_point, aws_region)) {
 
-		DynamoDB dynamoDB = new DynamoDB(client);
+			// scanPaginator follows LastEvaluatedKey, as the v1 ItemCollection did
+			for (ScanResponse page : client.scanPaginator(r -> r.tableName(table_name)
+					.projectionExpression("#yr, title, info.rating")
+					.filterExpression("#yr between :start_yr and :end_yr")
+					.expressionAttributeNames(Map.of("#yr", "year"))
+					.expressionAttributeValues(Map.of(":start_yr", number(1950), ":end_yr", number(1959))))) {
 
-		Table table = dynamoDB.getTable(table_name);
-
-		ScanSpec scanSpec = new ScanSpec().withProjectionExpression("#yr, title, info.rating")
-				.withFilterExpression("#yr between :start_yr and :end_yr")
-				.withNameMap(new NameMap().with("#yr", "year"))
-				.withValueMap(new ValueMap().withNumber(":start_yr", 1950).withNumber(":end_yr", 1959));
-
-		try {
-			ItemCollection<ScanOutcome> items = table.scan(scanSpec);
-
-			Iterator<Item> iter = items.iterator();
-			while (iter.hasNext()) {
-				Item item = iter.next();
-				System.out.println(item.toString());
+				for (Map<String, AttributeValue> item : page.items()) {
+					System.out.println(EnhancedDocument.fromAttributeValueMap(item).toJson());
+				}
 			}
 
 		} catch (Exception e) {
@@ -231,7 +182,7 @@ public class DynamodbCreation {
 	}
 
 	public static void main(String[] args) throws Exception {
-		
+
 		DynamodbCreation dynamodbCreate = new DynamodbCreation();
 		dynamodbCreate.createTable("Movies", "http://localhost:8000", "us-east-1");
 		dynamodbCreate.loadData("Movies", "http://localhost:8000", "us-east-1", "/moviedata.json");

@@ -1,22 +1,19 @@
 package net.clouddeveloper.aws.samples.utility;
 
-import com.amazonaws.services.identitymanagement.AmazonIdentityManagement;
-import com.amazonaws.services.identitymanagement.AmazonIdentityManagementClientBuilder;
-import com.amazonaws.services.identitymanagement.model.ListUsersRequest;
-import com.amazonaws.services.identitymanagement.model.ListUsersResult;
-import com.amazonaws.services.identitymanagement.model.User;
-import com.amazonaws.services.identitymanagement.model.CreateUserRequest;
-import com.amazonaws.services.identitymanagement.model.CreateUserResult;
-import com.amazonaws.services.identitymanagement.model.DeleteConflictException;
-import com.amazonaws.services.identitymanagement.model.DeleteUserRequest;
-import com.amazonaws.services.identitymanagement.model.UpdateUserRequest;
-import com.amazonaws.services.identitymanagement.model.UpdateUserResult;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.iam.IamClient;
+import software.amazon.awssdk.services.iam.model.CreateUserResponse;
+import software.amazon.awssdk.services.iam.model.DeleteConflictException;
+import software.amazon.awssdk.services.iam.model.User;
 
 public class AwsUserUtility {
 
-	
-	
-	
+	// IAM is a global service
+	private static IamClient buildClient() {
+		return IamClient.builder().region(Region.AWS_GLOBAL).build();
+	}
+
+
 	public void createAWSUser(String name) {
 
 		final String USAGE = "To run this example, supply a username\n" + "Ex: CreateUser <username>\n";
@@ -26,17 +23,16 @@ public class AwsUserUtility {
 			System.exit(1);
 		}
 
-		final AmazonIdentityManagement iam = AmazonIdentityManagementClientBuilder.defaultClient();
+		try (IamClient iam = buildClient()) {
 
-		CreateUserRequest request = new CreateUserRequest().withUserName(name);
+			CreateUserResponse response = iam.createUser(r -> r.userName(name));
 
-		CreateUserResult response = iam.createUser(request);
-
-		System.out.println("Successfully created user: " + response.getUser().getUserName());
+			System.out.println("Successfully created user: " + response.user().userName());
+		}
 	}
-	
-	
-	
+
+
+
 
 	public void deleteAWSUser(String name) {
 
@@ -47,12 +43,8 @@ public class AwsUserUtility {
 			System.exit(1);
 		}
 
-		final AmazonIdentityManagement iam = AmazonIdentityManagementClientBuilder.defaultClient();
-
-		DeleteUserRequest request = new DeleteUserRequest().withUserName(name);
-
-		try {
-			iam.deleteUser(request);
+		try (IamClient iam = buildClient()) {
+			iam.deleteUser(r -> r.userName(name));
 		} catch (DeleteConflictException e) {
 			System.out.println("Unable to delete user. Verify user is not" + " associated with any resources");
 			throw e;
@@ -60,9 +52,9 @@ public class AwsUserUtility {
 
 		System.out.println("Successfully deleted IAM user " + name);
 	}
-	
-	
-	
+
+
+
 
 	public void updateAWSUser(String existingName, String newName) {
 
@@ -74,42 +66,30 @@ public class AwsUserUtility {
 			System.exit(1);
 		}
 
-		final AmazonIdentityManagement iam = AmazonIdentityManagementClientBuilder.defaultClient();
+		try (IamClient iam = buildClient()) {
 
-		UpdateUserRequest request = new UpdateUserRequest().withUserName(existingName).withNewUserName(newName);
+			iam.updateUser(r -> r.userName(existingName).newUserName(newName));
 
-		UpdateUserResult response = iam.updateUser(request);
-
-		System.out.printf("Successfully updated user to username %s", newName);
+			System.out.printf("Successfully updated user to username %s%n", newName);
+		}
 	}
-	
-	
-	
-	
+
+
+
+
 
 	public void listAWSUsers() {
 
-		final AmazonIdentityManagement iam = AmazonIdentityManagementClientBuilder.defaultClient();
+		try (IamClient iam = buildClient()) {
 
-		boolean done = false;
-		ListUsersRequest request = new ListUsersRequest();
-
-		while (!done) {
-			ListUsersResult response = iam.listUsers(request);
-
-			for (User user : response.getUsers()) {
-				System.out.format("Retrieved user: %s", user.getUserName());
-			}
-
-			request.setMarker(response.getMarker());
-
-			if (!response.getIsTruncated()) {
-				done = true;
+			// The paginator requests further pages for as long as the response is truncated
+			for (User user : iam.listUsersPaginator().users()) {
+				System.out.format("Retrieved user: %s%n", user.userName());
 			}
 		}
 	}
-	
-	
+
+
 
 	public static void main(String[] args) {
 
